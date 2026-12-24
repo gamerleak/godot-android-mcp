@@ -144,7 +144,7 @@ void MCPProtocol::_notify_activity(const String &p_method, const String &p_detai
 Dictionary MCPProtocol::_make_server_info() const {
 	Dictionary server_info;
 	server_info["name"] = "godot-mcp";
-	server_info["version"] = "1.1.0";
+	server_info["version"] = "2.0.0";
 	server_info["title"] = "Godot Engine Native MCP Server (" + String(GODOT_VERSION_FULL_CONFIG) + ")";
 	return server_info;
 }
@@ -176,10 +176,10 @@ String MCPProtocol::_make_instructions() const {
 	return "You are connected directly to a live Godot Engine Editor via its native C++ MCP server (dual-era MCP 2026-07-28 + legacy). "
 		   "You have full access to everything inside the editor (excluding external compilation/APK export): "
 		   "use capture_editor_screen, capture_viewport, and capture_game_screen to visually see both the editor and the running game; "
-		   "use scene/node/animation/tilemap/gridmap/audio/shader/theme/navigation tools (with Undo/Redo) to build and modify scenes; "
-		   "use project/input/layer/import/plugin tools to configure project settings and assets; "
-		   "use debugger/live-runtime tools (breakpoints, pause/step, stack/vars, remote tree, remote object inspector/editor, performance monitors) to debug the running game; "
-		   "and use query_class_db or execute_editor_script for advanced Godot 4.8 operations.";
+		   "use batch_operations to combine multiple scene/node/project edits in one call, and audit_project/find_references to diagnose broken scripts or references; "
+		   "use scene/node/animation/SpriteFrames/AnimationTree/particles/tilemap/gridmap/audio/shader/theme/navigation tools to build and modify scenes; "
+		   "use send_game_input, send_game_input_sequence, cancel_game_inputs, get_game_input_status, and execute_game_script to play, test, hold/release keys/actions/touch/mouse/joypad, run timed or overlapping input sequences, override movement live, and run arbitrary GDScript inside the running game; "
+		   "and use debugger tools (breakpoints, pause/step, stack/vars, remote tree, remote object editor, performance monitors) plus query_class_db or execute_editor_script for advanced Godot 4.8 operations.";
 }
 
 Dictionary MCPProtocol::_decorate_modern_result(Dictionary p_result, int64_t p_ttl_ms, const String &p_cache_scope) const {
@@ -296,6 +296,14 @@ Dictionary MCPProtocol::_handle_tools_call(const Dictionary &p_params) {
 	bool is_err = result.get("isError", false);
 	_notify_activity("tools/call", tool_name, is_err);
 	return result;
+}
+
+Dictionary MCPProtocol::call_tool_direct(const String &p_name, const Dictionary &p_args) {
+	if (!tool_index.has(p_name)) {
+		return MCPCodec::make_tool_error(vformat("Unknown MCP tool: '%s'.", p_name));
+	}
+	const ToolDef &def = tools[tool_index[p_name]];
+	return def.handler(p_args, def.userdata);
 }
 
 Dictionary MCPProtocol::_handle_resources_list() const {

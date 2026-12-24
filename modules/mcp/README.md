@@ -1,8 +1,8 @@
 # Godot Native C++ MCP Server (`modules/mcp`)
 
-Native Model Context Protocol (MCP) server embedded directly inside the Godot 4.8 Editor as a C++ engine module — **zero Node.js, Python, or external bridge dependencies**. Built specifically so the **Godot Android Editor** can be controlled end-to-end by any MCP-compatible AI assistant, including **live editor & game screen vision**, **live runtime debugging**, and **dedicated in-editor subsystems**.
+Native Model Context Protocol (MCP) server (v2.0.0) embedded directly inside the Godot 4.8 Editor as a C++ engine module — **zero Node.js, Python, or external bridge dependencies**. Built specifically so the **Godot Android Editor** can be controlled end-to-end by any MCP-compatible AI assistant (such as OpenCode v2 in Termux or desktop clients over Wi-Fi/ADB), including **live editor & game screen vision**, **direct live game input & timed/parallel input sequences**, **live runtime debugging & GDScript execution**, **batch operations & project auditing**, **2D/3D animation & VFX**, and **Android Background Keep-Alive**.
 
-> **Scope note:** Gives the AI full access to everything inside the Godot Editor (including Project Settings, InputMap, Autoloads, Live Debugger, TileMap/GridMap, Audio, Shaders/Materials, Plugins, Import Settings, Themes, Navigation, and Viewport tools), while intentionally **excluding compilation, APK export, and out-of-editor build actions**.
+> **Scope note:** Gives the AI full access to everything inside the Godot Editor (including Project Settings, InputMap, Autoloads, Live Debugger, Live Game Input, Batch Operations, SpriteFrames/AnimationTree/Particles, TileMap/GridMap, Audio, Shaders/Materials, Plugins, Import Settings, Themes, Navigation, and Viewport tools), while intentionally **excluding compilation, APK export, and out-of-editor build actions**. Automatically excluded from `template_release` builds.
 
 ## Protocol & Transports (Dual-Era)
 
@@ -16,10 +16,12 @@ Default port: `6550` (configurable via **MCP** bottom dock or `Editor Settings -
 - **Legacy HTTP + SSE (`2024-11-05`)**: `GET /sse` + `POST /messages?sessionId=...`
 - **Health check**: `GET /health` or `GET /`
 
-### Connecting on Android
+### Connecting on Android & Background Keep-Alive
 
-1. **Same Android device (Termux / local AI client)**:
+1. **Same Android device (Termux / OpenCode v2 / local AI client)**:
    `http://127.0.0.1:6550/mcp`
+   - **Android Background Keep-Alive** is enabled by default (`Keep Alive (BG)` toggle in the **MCP** bottom dock / `network/mcp_server/android_keep_alive`).
+   - Uses a lightweight `specialUse` Android Foreground Service (`MCPKeepAliveService`) plus a throttled render-thread background poller (`MCPKeepAlivePlugin` -> `GodotLib.mcpBackgroundPoll()`) so the MCP server stays alive and responds immediately even while Godot Editor is in the background and you are using Termux/OpenCode.
 2. **Another device on the same Wi-Fi (PC / laptop / phone)**:
    Toggle **Allow LAN (Wi-Fi)** in the **MCP** bottom dock — the dock displays your Android device's LAN URL (e.g. `http://192.168.x.x:6550/mcp`) with a one-tap **Copy URL** button.
 3. **USB via ADB port forwarding**:
@@ -41,10 +43,29 @@ Set `network/mcp_server/auth_token` in **Editor Settings** to require `Authoriza
 | `allow_lan` | `false` | Bind on `0.0.0.0` for Wi-Fi LAN access |
 | `port` | `6550` | TCP listening port |
 | `auth_token` | `""` | Optional Bearer token for authentication |
-| `allow_script_execution` | `true` | Allow `execute_editor_script` tool |
+| `allow_script_execution` | `true` | Allow `execute_editor_script` and `execute_game_script` tools |
 | `screenshot_max_width` | `1280` | Default max width for screenshots (`0` = native) |
+| `android_keep_alive` | `true` | Keep the MCP server alive and responsive in background on Android |
 
-## Included Tools (87)
+## Included Tools (101)
+
+### Live Game Direct Input & Runtime Execution (5) — *New in v2*
+Powered by `MCPRuntimeAgent` (initialized automatically via `EngineDebugger` when running a game from the Editor, adding zero extra nodes to your scene tree):
+- `send_game_input` — Inject any single input live into the running game at any time: `InputMap` actions (`action_press`, `action_release`, `action_tap`, `action_hold`), keyboard keys (`key_press`, `key_release`, `key_tap`, `key_hold`, `type_text` with modifiers), mouse (`mouse_move`, `mouse_button_press`, `mouse_button_release`, `mouse_click`, `mouse_wheel`, `mouse_drag`), multi-touch (`touch_down`, `touch_move`, `touch_up`, `touch_tap`, `touch_swipe` / interpolated drag), joypad (`joy_button_press`/`release`/`tap`/`hold`, `joy_axis`), and `release_all`. Supports instant `override: true` to cancel active holds/sequences immediately.
+- `send_game_input_sequence` — Run timed sequential and/or parallel overlapping input batches (e.g., hold `move_right` for `3000ms`, press `interact` / `E`, jump while moving, swipe and tap). Supports `parallel: true`, explicit `at_ms` timestamps, `wait` steps, `blocking: true/false`, and `override` mode (`"cancel_all"`, `"cancel_sequences"`, `"merge"`).
+- `cancel_game_inputs` — Instantly cancel running sequences and/or release all held keys, actions, mouse buttons, touches, and joypad controls to correct movement live.
+- `get_game_input_status` — Inspect currently active timed holds, active drags/swipes, and running input sequences inside the live game.
+- `execute_game_script` — Execute arbitrary GDScript code or expressions live inside the running game process (with `tree`, `root`, `current_scene`, and `mcp_log()` available), returning both structured results and logs.
+
+### Editor Batch Operations & Project Audit (3) — *New in v2*
+- `batch_operations` — Execute multiple MCP tool calls in a single request, optionally wrapping scene edits in one atomic Undo/Redo transaction (`atomic_undo: true`) with configurable `stop_on_error`.
+- `audit_project` — Project-wide health check detecting GDScript parse/compile errors, missing `res://` dependencies in `.tscn`/`.tres` files, broken autoloads, and missing main scene.
+- `find_references` — Find all references across the project (`.tscn`, `.tres`, `.gd`, `.gdshader`, `project.godot`) to a resource path, UID, class, signal, or symbol.
+
+### 2D/3D Animation & VFX (6) — *New in v2*
+- `inspect_sprite_frames` / `edit_sprite_frames` — Inspect and edit `SpriteFrames` resources (standalone or attached to `AnimatedSprite2D`/`3D`), including `slice_spritesheet` to auto-slice grid sprite sheets into `AtlasTexture` frames with custom rows/columns/margins/separation/FPS.
+- `inspect_animation_tree` / `edit_animation_tree` — Inspect and edit `AnimationTree` (`AnimationNodeStateMachine` states, transitions, blend trees, root node creation, and live parameters).
+- `inspect_particles` / `configure_particles` — Inspect and configure `GPUParticles2D`/`3D` and `CPUParticles2D`/`3D`, including `ParticleProcessMaterial` properties, color ramps/gradients, emission shapes, and playback.
 
 ### Screen Vision & Editor Control (12)
 - `capture_editor_screen` — Screenshot of the entire Godot Editor UI (`png`/`jpg`)

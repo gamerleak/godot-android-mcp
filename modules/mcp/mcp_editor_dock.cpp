@@ -92,6 +92,12 @@ MCPEditorDock::MCPEditorDock(MCPEditorPlugin *p_plugin) {
 	lan_check->connect(SceneStringName(toggled), callable_mp(this, &MCPEditorDock::_on_lan_toggled));
 	top_bar->add_child(lan_check);
 
+	keep_alive_check = memnew(CheckButton);
+	keep_alive_check->set_text(TTR("Keep Alive (BG)"));
+	keep_alive_check->set_tooltip_text(TTR("On Android, run a Foreground Service and background poll loop so MCP stays responsive when switching to Termux/OpenCode."));
+	keep_alive_check->connect(SceneStringName(toggled), callable_mp(this, &MCPEditorDock::_on_keep_alive_toggled));
+	top_bar->add_child(keep_alive_check);
+
 	stats_label = memnew(Label);
 	stats_label->set_h_size_flags(SIZE_EXPAND_FILL);
 	stats_label->set_horizontal_alignment(HORIZONTAL_ALIGNMENT_RIGHT);
@@ -156,6 +162,12 @@ void MCPEditorDock::_on_lan_toggled(bool p_pressed) {
 	}
 }
 
+void MCPEditorDock::_on_keep_alive_toggled(bool p_pressed) {
+	if (plugin) {
+		plugin->set_keep_alive_from_ui(p_pressed);
+	}
+}
+
 void MCPEditorDock::_on_port_changed(double p_val) {
 	if (plugin) {
 		plugin->set_port_from_ui((int)p_val);
@@ -169,7 +181,7 @@ void MCPEditorDock::_on_clear_log_pressed() {
 	}
 }
 
-void MCPEditorDock::update_status(bool p_running, const String &p_host, int p_port, int p_clients, int p_tools, int p_resources, bool p_allow_lan) {
+void MCPEditorDock::update_status(bool p_running, const String &p_host, int p_port, int p_clients, int p_tools, int p_resources, bool p_allow_lan, bool p_keep_alive) {
 	if (status_label) {
 		status_label->set_text(p_running ? TTR("MCP: Running") : TTR("MCP: Stopped"));
 	}
@@ -181,6 +193,9 @@ void MCPEditorDock::update_status(bool p_running, const String &p_host, int p_po
 	}
 	if (lan_check) {
 		lan_check->set_pressed_no_signal(p_allow_lan);
+	}
+	if (keep_alive_check) {
+		keep_alive_check->set_pressed_no_signal(p_keep_alive);
 	}
 	if (stats_label) {
 		stats_label->set_text(vformat("%d tools | %d resources | %d clients", p_tools, p_resources, p_clients));

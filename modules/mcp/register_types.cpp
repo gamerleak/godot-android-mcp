@@ -33,15 +33,26 @@
 #ifdef TOOLS_ENABLED
 #include "mcp_editor_dock.h"
 #include "mcp_editor_plugin.h"
+#include "mcp_runtime_agent.h"
+#include "mcp_tools_runtime.h"
 
+#include "core/debugger/engine_debugger.h"
 #include "core/object/class_db.h"
 #include "editor/plugins/editor_plugin.h"
 #endif // TOOLS_ENABLED
 
 void initialize_mcp_module(ModuleInitializationLevel p_level) {
 #ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		if (EngineDebugger::is_active()) {
+			GDREGISTER_INTERNAL_CLASS(MCPRuntimeAgent);
+			MCPRuntimeAgent::initialize();
+		}
+	}
 	if (p_level == MODULE_INITIALIZATION_LEVEL_EDITOR) {
 		GDREGISTER_INTERNAL_CLASS(MCPEditorDock);
+		GDREGISTER_INTERNAL_CLASS(MCPEditorDebuggerPlugin);
+		GDREGISTER_INTERNAL_CLASS(MCPBackgroundPoller);
 		GDREGISTER_INTERNAL_CLASS(MCPEditorPlugin);
 		EditorPlugins::add_by_type<MCPEditorPlugin>();
 	}
@@ -49,4 +60,9 @@ void initialize_mcp_module(ModuleInitializationLevel p_level) {
 }
 
 void uninitialize_mcp_module(ModuleInitializationLevel p_level) {
+#ifdef TOOLS_ENABLED
+	if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+		MCPRuntimeAgent::deinitialize();
+	}
+#endif // TOOLS_ENABLED
 }

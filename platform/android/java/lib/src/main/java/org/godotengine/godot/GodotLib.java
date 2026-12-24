@@ -344,4 +344,10 @@ public class GodotLib {
 	static native boolean hasFeature(String feature);
 
 	static native void onPictureInPictureModeChanged(boolean isInPictureInPictureMode);
+
+	/**
+	 * Polls the embedded MCP HTTP server while the Android Editor activity is paused in background.
+	 * Must be invoked on the Godot render thread.
+	 */
+	public static native void mcpBackgroundPoll();
 }

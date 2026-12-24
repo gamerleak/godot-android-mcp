@@ -826,4 +826,20 @@ JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_onPictureInPictureMod
 		}
 	}
 }
+
+JNIEXPORT void JNICALL Java_org_godotengine_godot_GodotLib_mcpBackgroundPoll(JNIEnv *env, jclass clazz) {
+#ifdef TOOLS_ENABLED
+	if (step.get() <= STEP_SETUP) {
+		return;
+	}
+
+	Engine *engine = Engine::get_singleton();
+	if (engine && engine->has_singleton("MCPBackgroundPoller")) {
+		Object *poller = engine->get_singleton_object("MCPBackgroundPoller");
+		if (poller) {
+			poller->call("poll_background");
+		}
+	}
+#endif
+}
 }

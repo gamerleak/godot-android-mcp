@@ -123,6 +123,9 @@ public:
 	int get_resource_count() const { return resources.size(); }
 	static Array get_supported_versions();
 
+	// Direct internal tool invocation (used by batch_operations).
+	Dictionary call_tool_direct(const String &p_name, const Dictionary &p_args);
+
 	// Dual-era Streamable HTTP entry point (validates MCP 2026-07-28 standard headers when applicable).
 	ProcessResult process_http_json_rpc(const String &p_body, const HashMap<String, String> &p_headers);
 

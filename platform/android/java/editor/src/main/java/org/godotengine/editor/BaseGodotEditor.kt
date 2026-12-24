@@ -59,6 +59,7 @@ import androidx.window.layout.WindowMetricsCalculator
 import org.godotengine.editor.buildprovider.GradleBuildProvider
 import org.godotengine.editor.embed.EmbeddedGodotGame
 import org.godotengine.editor.embed.GameMenuFragment
+import org.godotengine.editor.mcp.MCPKeepAlivePlugin
 import org.godotengine.editor.utils.Utils
 import org.godotengine.editor.utils.signApk
 import org.godotengine.editor.utils.verifyApk
@@ -68,6 +69,7 @@ import org.godotengine.godot.GodotActivity
 import org.godotengine.godot.GodotLib
 import org.godotengine.godot.editor.utils.EditorUtils
 import org.godotengine.godot.editor.utils.GameMenuUtils
+import org.godotengine.godot.plugin.GodotPlugin
 import org.godotengine.godot.editor.utils.GameMenuUtils.GameEmbedMode
 import org.godotengine.godot.editor.utils.GameMenuUtils.fetchGameEmbedMode
 import org.godotengine.godot.error.Error
@@ -1317,5 +1319,11 @@ abstract class BaseGodotEditor : GodotActivity(), GameMenuFragment.GameMenuListe
 
 	override fun getBuildProvider(): BuildProvider? {
 		return gradleBuildProvider
+	}
+
+	override fun getHostPlugins(engine: Godot): MutableSet<GodotPlugin> {
+		val plugins = HashSet<GodotPlugin>(super.getHostPlugins(engine))
+		plugins.add(MCPKeepAlivePlugin(engine))
+		return plugins
 	}
 }

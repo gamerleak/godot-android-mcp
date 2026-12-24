@@ -33,9 +33,24 @@
 #include "editor/plugins/editor_plugin.h"
 
 class MCPEditorDock;
+class MCPEditorDebuggerPlugin;
 class MCPHttpServer;
 class MCPLogCapture;
 class MCPProtocol;
+class MCPEditorPlugin;
+
+class MCPBackgroundPoller : public Object {
+	GDCLASS(MCPBackgroundPoller, Object);
+
+	MCPEditorPlugin *plugin = nullptr;
+
+protected:
+	static void _bind_methods();
+
+public:
+	void set_plugin(MCPEditorPlugin *p_plugin) { plugin = p_plugin; }
+	void poll_background();
+};
 
 class MCPEditorPlugin : public EditorPlugin {
 	GDCLASS(MCPEditorPlugin, EditorPlugin);
@@ -44,6 +59,9 @@ class MCPEditorPlugin : public EditorPlugin {
 	MCPProtocol *protocol = nullptr;
 	MCPHttpServer *http_server = nullptr;
 	MCPEditorDock *dock = nullptr;
+	Ref<MCPEditorDebuggerPlugin> debugger_plugin;
+	MCPBackgroundPoller *bg_poller = nullptr;
+	bool bg_poller_registered = false;
 
 	bool settings_initialized = false;
 	bool manual_stopped = false;
@@ -51,6 +69,7 @@ class MCPEditorPlugin : public EditorPlugin {
 
 	void _register_editor_settings();
 	void _apply_settings_and_sync_server();
+	void _sync_android_keep_alive();
 	void _refresh_dock();
 
 	static void _on_protocol_activity(const String &p_method, const String &p_detail, bool p_is_error, void *p_userdata);
@@ -67,5 +86,7 @@ public:
 
 	void toggle_server_from_ui();
 	void set_allow_lan_from_ui(bool p_allow_lan);
+	void set_keep_alive_from_ui(bool p_keep_alive);
 	void set_port_from_ui(int p_port);
+	void poll_from_background();
 };

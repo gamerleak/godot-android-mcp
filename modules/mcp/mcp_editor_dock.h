@@ -52,6 +52,7 @@ class MCPEditorDock : public EditorDock {
 	Button *toggle_btn = nullptr;
 	Button *copy_url_btn = nullptr;
 	CheckButton *lan_check = nullptr;
+	CheckButton *keep_alive_check = nullptr;
 	SpinBox *port_spin = nullptr;
 	Button *clear_log_btn = nullptr;
 	TextEdit *log_view = nullptr;
@@ -62,6 +63,7 @@ class MCPEditorDock : public EditorDock {
 	void _on_toggle_pressed();
 	void _on_copy_url_pressed();
 	void _on_lan_toggled(bool p_pressed);
+	void _on_keep_alive_toggled(bool p_pressed);
 	void _on_port_changed(double p_val);
 	void _on_clear_log_pressed();
 
@@ -71,6 +73,6 @@ protected:
 public:
 	MCPEditorDock(MCPEditorPlugin *p_plugin = nullptr);
 
-	void update_status(bool p_running, const String &p_host, int p_port, int p_clients, int p_tools, int p_resources, bool p_allow_lan);
+	void update_status(bool p_running, const String &p_host, int p_port, int p_clients, int p_tools, int p_resources, bool p_allow_lan, bool p_keep_alive);
 	void append_activity(const String &p_method, const String &p_detail, bool p_is_error);
 };

@@ -16,13 +16,14 @@ on:
 # Global Settings
 env:
   SCONS_FLAGS: >-
-    dev_mode=yes
+    dev_mode=no
+    debug_symbols=no
     module_text_server_fb_enabled=yes
 
 jobs:
   build-android-editor:
     runs-on: ubuntu-26.04
-    name: Android Editor arm64 (target=editor)
+    name: Android Editor arm64 Release (target=editor)
     timeout-minutes: 60
 
     steps:
@@ -44,7 +45,7 @@ jobs:
       - name: Restore Godot build cache
         uses: ./.github/actions/godot-cache-restore
         with:
-          cache-name: android-editor
+          cache-name: android-editor-release
         continue-on-error: true
 
       - name: Setup Python and SCons
@@ -72,42 +73,73 @@ jobs:
             echo "SWAPPY_ENABLED=no" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Download Perfetto
-        shell: sh
-        id: perfetto_sdk
-        run: |
-          if python ./misc/scripts/install_perfetto.py; then
-            echo "PROFILER_ENABLED=perfetto" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::Perfetto installation failed, building without Perfetto support."
-            echo "PROFILER_ENABLED=none" >> "$GITHUB_OUTPUT"
-          fi
-
-      - name: Compilation
+      - name: Compilation (Release)
         uses: ./.github/actions/godot-build
         with:
-          scons-flags: ${{ env.SCONS_FLAGS }} arch=arm64 production=yes profiler=${{ steps.perfetto_sdk.outputs.PROFILER_ENABLED }} swappy=${{ steps.swappy_sdk.outputs.SWAPPY_ENABLED }} accesskit=${{ steps.accesskit-sdk.outputs.ACCESSKIT_ENABLED }}
+          scons-flags: ${{ env.SCONS_FLAGS }} arch=arm64 store_release=yes production=yes profiler=none swappy=${{ steps.swappy_sdk.outputs.SWAPPY_ENABLED }} accesskit=${{ steps.accesskit-sdk.outputs.ACCESSKIT_ENABLED }}
           platform: android
           target: editor
 
       - name: Save Godot build cache
         uses: ./.github/actions/godot-cache-save
         with:
-          cache-name: android-editor
+          cache-name: android-editor-release
         continue-on-error: true
 
-      - name: Generate Godot Android Editor APK
+      - name: Prepare Release Keystore (if configured)
+        id: signing
+        shell: bash
+        env:
+          KEYSTORE_B64: ${{ secrets.GODOT_ANDROID_SIGN_KEYSTORE_BASE64 }}
+          KEYSTORE_ALIAS: ${{ secrets.GODOT_ANDROID_KEYSTORE_ALIAS }}
+          KEYSTORE_PASS: ${{ secrets.GODOT_ANDROID_SIGN_PASSWORD }}
+        run: |
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_ALIAS" ] && [ -n "$KEYSTORE_PASS" ]; then
+            KEYSTORE_PATH="$RUNNER_TEMP/godot-android-mcp-release.jks"
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$KEYSTORE_PATH"
+            chmod 600 "$KEYSTORE_PATH"
+            echo "GODOT_ANDROID_SIGN_KEYSTORE=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Release signing keystore prepared."
+          else
+            echo "GODOT_ANDROID_UNSIGNED_RELEASE=true" >> "$GITHUB_ENV"
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "Signing secrets not configured; building clean unsigned production Release APK."
+          fi
+
+      - name: Generate Godot Android Editor Release APK
+        env:
+          GODOT_ANDROID_KEYSTORE_ALIAS: ${{ secrets.GODOT_ANDROID_KEYSTORE_ALIAS }}
+          GODOT_ANDROID_SIGN_PASSWORD: ${{ secrets.GODOT_ANDROID_SIGN_PASSWORD }}
         run: |
           cd platform/android/java
           ./gradlew generateGodotEditor
           cd ../../..
-          ls -l bin/android_editor_builds/
+          ls -lh bin/android_editor_builds/
 
-      - name: Upload Android Editor APK
+      - name: Verify APK Signature (when signed in CI)
+        if: ${{ steps.signing.outputs.signed == 'true' }}
+        shell: bash
+        run: |
+          APK="bin/android_editor_builds/android_editor-android-release.apk"
+          test -f "$APK"
+          APKSIGNER=$(ls -1 "${ANDROID_HOME:-$ANDROID_SDK_ROOT}"/build-tools/*/apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -z "$APKSIGNER" ]; then
+            APKSIGNER=$(command -v apksigner)
+          fi
+          "$APKSIGNER" verify --verbose --print-certs "$APK"
+
+      - name: Cleanup Release Keystore
+        if: always()
+        shell: bash
+        run: |
+          rm -f "$RUNNER_TEMP/godot-android-mcp-release.jks"
+
+      - name: Upload Android Editor Release APK
         uses: ./.github/actions/upload-artifact
         with:
-          name: godot-android-editor-mcp
-          path: bin/android_editor_builds/*
+          name: godot-android-editor-mcp-release
+          path: bin/android_editor_builds/*.apk
 
   build-android-templates:
     if: ${{ inputs.build_templates == true }}
@@ -118,11 +150,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - name: Template arm64 (target=template_debug, arch=arm64)
+          - name: Template arm64 (target=template_release, arch=arm64)
             cache-name: android-template-arm64
             scons-flags: arch=arm64
 
-          - name: Template arm32 (target=template_debug, arch=arm32)
+          - name: Template arm32 (target=template_release, arch=arm32)
             cache-name: android-template-arm32
             scons-flags: arch=arm32
 
@@ -162,23 +194,12 @@ jobs:
             echo "SWAPPY_ENABLED=no" >> "$GITHUB_OUTPUT"
           fi
 
-      - name: Download Perfetto
-        shell: sh
-        id: perfetto_sdk
-        run: |
-          if python ./misc/scripts/install_perfetto.py; then
-            echo "PROFILER_ENABLED=perfetto" >> "$GITHUB_OUTPUT"
-          else
-            echo "::warning::Perfetto installation failed, building without Perfetto support."
-            echo "PROFILER_ENABLED=none" >> "$GITHUB_OUTPUT"
-          fi
-
       - name: Compilation
         uses: ./.github/actions/godot-build
         with:
-          scons-flags: ${{ env.SCONS_FLAGS }} ${{ matrix.scons-flags }} profiler=${{ steps.perfetto_sdk.outputs.PROFILER_ENABLED }} swappy=${{ steps.swappy_sdk.outputs.SWAPPY_ENABLED }}
+          scons-flags: ${{ env.SCONS_FLAGS }} ${{ matrix.scons-flags }} production=yes profiler=none swappy=${{ steps.swappy_sdk.outputs.SWAPPY_ENABLED }}
           platform: android
-          target: template_debug
+          target: template_release
 
       - name: Save Godot build cache
         uses: ./.github/actions/godot-cache-save

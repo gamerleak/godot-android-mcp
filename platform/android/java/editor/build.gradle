@@ -149,6 +149,9 @@ android {
         release {
             if (hasReleaseSigningConfigs()) {
                 signingConfig = signingConfigs.release
+            } else if (System.getenv("GODOT_ANDROID_UNSIGNED_RELEASE") == "true") {
+                // Clean production release package (org.godotengine.editor.v4) ready for external apksigner signing.
+                signingConfig = null
             } else {
                 // We default to the debug signingConfigs when the release signing configs are not
                 // available (e.g: development in Android Studio).

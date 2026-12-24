@@ -1,0 +1,79 @@
+name: 📦 Publish Android Editor Release
+on:
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: "GitHub Actions run ID containing the godot-android-editor-mcp artifact"
+        required: true
+        type: string
+      tag:
+        description: "Release tag (e.g. v4.8-mcp-2026.07.28)"
+        required: true
+        default: "v4.8-mcp-2026.07.28"
+        type: string
+      title:
+        description: "Release title"
+        required: true
+        default: "Godot 4.8 Android Editor + MCP (2026-07-28)"
+        type: string
+      artifact_name:
+        description: "Artifact name to download"
+        required: false
+        default: "godot-android-editor-mcp"
+        type: string
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish-release:
+    runs-on: ubuntu-latest
+    name: Unpack APK and Create Release
+    steps:
+      - name: Download Android Editor artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir -p release_assets
+          gh run download "${{ inputs.run_id }}" \
+            -R "${{ github.repository }}" \
+            -n "${{ inputs.artifact_name }}" \
+            -D release_assets
+          ls -lh release_assets/
+          test -f release_assets/android_editor-android-debug.apk
+          sha256sum release_assets/android_editor-android-debug.apk
+
+      - name: Create or update GitHub Release with APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SHA256=$(sha256sum release_assets/android_editor-android-debug.apk | awk '{print $1}')
+          SIZE=$(stat -c%s release_assets/android_editor-android-debug.apk)
+          cat > release_notes.md <<EOF
+          ## Godot 4.8 Android Editor com Servidor MCP Nativo (C++)
+
+          APK pronto para instalar diretamente no Android (arm64), compilado a partir do workflow [run #${{ inputs.run_id }}](https://github.com/${{ github.repository }}/actions/runs/${{ inputs.run_id }}).
+
+          ### Destaques
+          - **Módulo nativo C++ (\`modules/mcp\`)**: zero dependências de Node.js ou Python; excluído automaticamente de templates de exportação (\`template_release\`).
+          - **Protocolo MCP Dual-Era**: suporte completo ao padrão **MCP \`2026-07-28\`** (stateless em \`POST /mcp\`, \`server/discover\`, cabeçalhos \`MCP-Protocol-Version\`/\`Mcp-Method\`/\`Mcp-Name\`) + compatibilidade legada (\`2025-11-25\`, \`2025-06-18\`, \`2025-03-26\` e \`2024-11-05\` \`/sse\`).
+          - **87 ferramentas + 6 recursos ao vivo**: captura de tela do editor/viewports/jogo, cena/nós/animações, arquivos/scripts/recursos, Project Settings (InputMap, Autoloads), debugger/runtime ao vivo e subsistemas internos (TileMap, GridMap, Áudio, Shaders/Materiais, Plugins, Import, Layers, Themes, Viewport e Navegação/Colisão). Ações de compilação e exportação de APK permanecem excluídas.
+          - **Conexão no Android**: ao abrir um projeto, o dock **MCP** na parte inferior inicia automaticamente em \`http://127.0.0.1:6550/mcp\` (com opção **Allow LAN (Wi-Fi)** + botão **Copy URL** ou via \`adb forward tcp:6550 tcp:6550\`).
+
+          ### Verificação do APK
+          - Arquivo: \`android_editor-android-debug.apk\`
+          - Tamanho: \`${SIZE}\` bytes
+          - SHA-256: \`${SHA256}\`
+          EOF
+
+          if gh release view "${{ inputs.tag }}" -R "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "${{ inputs.tag }}" release_assets/android_editor-android-debug.apk --clobber -R "${{ github.repository }}"
+            gh release edit "${{ inputs.tag }}" --title "${{ inputs.title }}" --notes-file release_notes.md -R "${{ github.repository }}"
+          else
+            gh release create "${{ inputs.tag }}" release_assets/android_editor-android-debug.apk \
+              --target 4.8 \
+              --title "${{ inputs.title }}" \
+              --notes-file release_notes.md \
+              -R "${{ github.repository }}"
+          fi

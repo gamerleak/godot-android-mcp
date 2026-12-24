@@ -34,9 +34,11 @@
 #include "mcp_http_server.h"
 #include "mcp_log_capture.h"
 #include "mcp_protocol.h"
+#include "mcp_tools_debugger.h"
 #include "mcp_tools_editor.h"
 #include "mcp_tools_project.h"
 #include "mcp_tools_scene.h"
+#include "mcp_tools_subsystems.h"
 
 #include "editor/editor_node.h"
 #include "editor/settings/editor_settings.h"
@@ -50,6 +52,8 @@ MCPEditorPlugin::MCPEditorPlugin() {
 	MCPToolsEditor::register_tools(protocol, log_capture);
 	MCPToolsScene::register_tools(protocol);
 	MCPToolsProject::register_tools(protocol);
+	MCPToolsDebugger::register_tools(protocol);
+	MCPToolsSubsystems::register_tools(protocol);
 
 	http_server->set_protocol(protocol);
 

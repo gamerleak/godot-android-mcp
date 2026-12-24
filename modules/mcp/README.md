@@ -1,13 +1,19 @@
 # Godot Native C++ MCP Server (`modules/mcp`)
 
-Native Model Context Protocol (MCP) server embedded directly inside the Godot 4.8 Editor as a C++ engine module — **zero Node.js, Python, or external bridge dependencies**. Built specifically so the **Godot Android Editor** can be controlled end-to-end by any MCP-compatible AI assistant, including **live screen vision**.
+Native Model Context Protocol (MCP) server embedded directly inside the Godot 4.8 Editor as a C++ engine module — **zero Node.js, Python, or external bridge dependencies**. Built specifically so the **Godot Android Editor** can be controlled end-to-end by any MCP-compatible AI assistant, including **live editor & game screen vision**, **live runtime debugging**, and **dedicated in-editor subsystems**.
 
-## Endpoints & Transports
+> **Scope note:** Gives the AI full access to everything inside the Godot Editor (including Project Settings, InputMap, Autoloads, Live Debugger, TileMap/GridMap, Audio, Shaders/Materials, Plugins, Import Settings, Themes, Navigation, and Viewport tools), while intentionally **excluding compilation, APK export, and out-of-editor build actions**.
+
+## Protocol & Transports (Dual-Era)
 
 Default port: `6550` (configurable via **MCP** bottom dock or `Editor Settings -> Network -> Mcp Server`).
 
-- **Streamable HTTP (MCP 2025-03-26)**: `POST /mcp`, `GET /mcp`, `DELETE /mcp`
-- **Legacy HTTP + SSE (MCP 2024-11-05)**: `GET /sse` + `POST /messages?sessionId=...`
+- **MCP `2026-07-28` Stateless HTTP (Primary)**: `POST /mcp`
+  - Stateless single-endpoint transport (`GET /mcp` and `DELETE /mcp` return `405 Method Not Allowed` when `MCP-Protocol-Version: 2026-07-28` is sent).
+  - Supports mandatory `server/discover`, per-request `_meta` (`io.modelcontextprotocol/protocolVersion`, `io.modelcontextprotocol/clientCapabilities`), HTTP routing headers (`MCP-Protocol-Version`, `Mcp-Method`, `Mcp-Name` including `=?base64?...?=` sentinel decoding), `resultType: "complete"`, `ttlMs`/`cacheScope`, deterministic sorted `tools/list`, `resources/templates/list`, and standard error codes (`-32020` `HeaderMismatch`, `-32022` `UnsupportedProtocolVersionError`).
+- **Legacy Streamable HTTP (`2025-11-25`, `2025-06-18`, `2025-03-26`)**: `POST /mcp`, `GET /mcp`, `DELETE /mcp`
+  - Full `initialize` / `notifications/initialized` handshake and `Mcp-Session-Id` session management.
+- **Legacy HTTP + SSE (`2024-11-05`)**: `GET /sse` + `POST /messages?sessionId=...`
 - **Health check**: `GET /health` or `GET /`
 
 ### Connecting on Android
@@ -38,7 +44,7 @@ Set `network/mcp_server/auth_token` in **Editor Settings** to require `Authoriza
 | `allow_script_execution` | `true` | Allow `execute_editor_script` tool |
 | `screenshot_max_width` | `1280` | Default max width for screenshots (`0` = native) |
 
-## Included Tools (51)
+## Included Tools (87)
 
 ### Screen Vision & Editor Control (12)
 - `capture_editor_screen` — Screenshot of the entire Godot Editor UI (`png`/`jpg`)
@@ -65,9 +71,35 @@ Set `network/mcp_server/auth_token` in **Editor Settings** to require `Authoriza
 - `get_project_settings`, `set_project_settings`, `manage_input_map`, `manage_autoloads`
 - `get_editor_settings`, `set_editor_settings`
 
-## Live MCP Resources (5)
+### Live Runtime & Debugger (14)
+- `get_debugger_status` — Active debug sessions, break state, remote capabilities, and play state
+- `capture_game_screen` — Capture a live screenshot directly from the running game window/embedded viewport
+- `debugger_control` — `pause`, `continue`, `step_over`, `step_into`, `step_out`, `next_frame`
+- `set_breakpoint`, `get_breakpoints` — Set, toggle, clear, and list script breakpoints
+- `get_debug_stack_and_vars` — Inspect active stack frames, locals, members, and globals when paused
+- `evaluate_debug_expression` — Evaluate GDScript expressions in the active remote debug frame
+- `get_remote_scene_tree` — Read the live running game's scene tree with remote object IDs
+- `inspect_remote_object`, `set_remote_object_property`, `call_remote_node_method` — Live inspect, edit properties, and invoke methods on running game nodes
+- `live_edit_scene_node` — Push live-edit updates to running game instances
+- `get_performance_monitors` — Read live FPS, frame time, draw calls, physics, memory, and object monitors
+- `set_runtime_debug_options` — Toggle visible collision shapes, avoidance, navigation, paths, and live-sync options
+
+### Dedicated In-Editor Subsystems (22)
+- **2D TileMap & TileSet**: `get_tilemap_info`, `edit_tilemap_cells`, `configure_tileset`
+- **3D GridMap & MeshLibrary**: `get_gridmap_info`, `edit_gridmap_cells`, `configure_mesh_library`
+- **Audio Buses & Effects**: `get_audio_buses`, `manage_audio_bus`
+- **Shaders & Materials**: `inspect_shader`, `create_or_edit_material`
+- **Editor Plugins**: `list_editor_plugins`, `set_editor_plugin_enabled`
+- **Asset Import Settings (`.import`)**: `get_import_settings`, `set_import_settings`
+- **Physics / Render / Navigation / Avoidance Layer Names**: `get_layer_names`, `set_layer_name`
+- **UI Themes**: `inspect_theme`, `edit_theme`
+- **2D/3D Editor Viewport Settings (Grid, Snap, Gizmos)**: `get_editor_viewport_settings`, `set_editor_viewport_settings`
+- **Navigation & Mesh Collision Generation**: `bake_navigation`, `generate_collision_from_mesh`
+
+## Live MCP Resources (6)
 - `godot://project/info`
 - `godot://project/files`
 - `godot://editor/state`
 - `godot://editor/log`
 - `godot://scene/tree`
+- `godot://debugger/status`

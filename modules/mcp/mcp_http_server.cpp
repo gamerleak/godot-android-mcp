@@ -41,6 +41,31 @@
 
 #include <cstring>
 
+static String _http_status_text(int p_status) {
+	switch (p_status) {
+		case 200:
+			return "OK";
+		case 202:
+			return "Accepted";
+		case 204:
+			return "No Content";
+		case 400:
+			return "Bad Request";
+		case 401:
+			return "Unauthorized";
+		case 404:
+			return "Not Found";
+		case 405:
+			return "Method Not Allowed";
+		case 413:
+			return "Payload Too Large";
+		case 503:
+			return "Service Unavailable";
+		default:
+			return "OK";
+	}
+}
+
 MCPHttpServer::~MCPHttpServer() {
 	stop();
 }
@@ -145,7 +170,6 @@ bool MCPHttpServer::_decode_chunked_body(const uint8_t *p_data, int p_len, Strin
 		pos = line_end + 2;
 
 		if (chunk_size == 0) {
-			// Expect trailing CRLF (or trailers + CRLF).
 			if (pos + 2 > p_len) {
 				return false;
 			}
@@ -174,7 +198,7 @@ bool MCPHttpServer::_decode_chunked_body(const uint8_t *p_data, int p_len, Strin
 			return true;
 		}
 		if (pos + chunk_size + 2 > p_len) {
-			return false; // Incomplete chunk data.
+			return false;
 		}
 		int old_sz = decoded.size();
 		decoded.resize(old_sz + (int)chunk_size);
@@ -303,8 +327,8 @@ void MCPHttpServer::_send_http_response(Client *p_client, int p_status, const St
 	String header = vformat("HTTP/1.1 %d %s\r\n", p_status, p_status_text);
 	header += "Access-Control-Allow-Origin: *\r\n";
 	header += "Access-Control-Allow-Methods: GET, POST, DELETE, OPTIONS\r\n";
-	header += "Access-Control-Allow-Headers: Content-Type, Authorization, Mcp-Session-Id, Accept, Last-Event-ID\r\n";
-	header += "Access-Control-Expose-Headers: Mcp-Session-Id\r\n";
+	header += "Access-Control-Allow-Headers: Content-Type, Authorization, Accept, MCP-Protocol-Version, Mcp-Method, Mcp-Name, Mcp-Session-Id, Last-Event-ID\r\n";
+	header += "Access-Control-Expose-Headers: MCP-Protocol-Version, Mcp-Session-Id\r\n";
 	if (!p_content_type.is_empty()) {
 		header += "Content-Type: " + p_content_type + "\r\n";
 	}
@@ -347,10 +371,12 @@ void MCPHttpServer::_handle_request(Client *p_client, const HttpRequest &p_req) 
 		Dictionary info;
 		info["status"] = "ok";
 		info["server"] = "godot-mcp";
-		info["version"] = "1.0.0";
+		info["version"] = "1.1.0";
 		info["godot_version"] = String(GODOT_VERSION_FULL_CONFIG);
 		info["platform"] = OS::get_singleton()->get_name();
 		info["project_name"] = String(ProjectSettings::get_singleton()->get_setting("application/config/name", "Unnamed"));
+		info["mcp_protocol_versions"] = MCPProtocol::get_supported_versions();
+		info["mcp_2026_07_28_stateless"] = true;
 		info["tools_count"] = protocol ? protocol->get_tool_count() : 0;
 		info["resources_count"] = protocol ? protocol->get_resource_count() : 0;
 		info["auth_required"] = !auth_token.is_empty();
@@ -369,37 +395,58 @@ void MCPHttpServer::_handle_request(Client *p_client, const HttpRequest &p_req) 
 		return;
 	}
 
-	// Streamable HTTP MCP endpoint: POST /mcp
+	// Dual-Era Streamable HTTP MCP endpoint: POST /mcp
+	// Serves both MCP 2026-07-28 (stateless, per-request _meta + headers) and legacy 2024-11-05..2025-11-25 clients.
 	if (p_req.path == "/mcp" && p_req.method == "POST") {
 		if (!protocol) {
 			_send_http_response(p_client, 503, "Service Unavailable", "application/json; charset=utf-8", "{\"error\":\"MCP protocol not initialized\"}", HashMap<String, String>(), want_close);
 			return;
 		}
-		String session_id = p_req.headers.has("mcp-session-id") ? p_req.headers["mcp-session-id"] : _generate_session_id();
-		bool has_response = false;
-		String resp_json = protocol->process_json_rpc(p_req.body, has_response);
 
+		MCPProtocol::ProcessResult res = protocol->process_http_json_rpc(p_req.body, p_req.headers);
 		HashMap<String, String> extra;
-		extra["Mcp-Session-Id"] = session_id;
+		if (!res.protocol_version.is_empty()) {
+			extra["MCP-Protocol-Version"] = res.protocol_version;
+		}
+		// MCP 2026-07-28 is strictly stateless: do not mint or echo Mcp-Session-Id on modern requests.
+		if (!res.is_modern) {
+			String session_id = p_req.headers.has("mcp-session-id") ? p_req.headers["mcp-session-id"] : _generate_session_id();
+			extra["Mcp-Session-Id"] = session_id;
+		}
 
-		if (!has_response) {
+		if (!res.has_response) {
 			_send_http_response(p_client, 202, "Accepted", "", "", extra, want_close);
+			return;
+		}
+
+		// Protocol/header validation errors always return HTTP 400 + application/json per MCP 2026-07-28.
+		if (res.http_status >= 400) {
+			_send_http_response(p_client, res.http_status, _http_status_text(res.http_status), "application/json; charset=utf-8", res.body, extra, want_close);
 			return;
 		}
 
 		// If client explicitly asks ONLY for text/event-stream, wrap response as SSE event.
 		String accept = p_req.headers.has("accept") ? p_req.headers["accept"].to_lower() : String();
 		if (accept.contains("text/event-stream") && !accept.contains("application/json") && !accept.contains("*/*")) {
-			String sse_body = "event: message\ndata: " + resp_json + "\n\n";
+			String sse_body = "event: message\ndata: " + res.body + "\n\n";
 			_send_http_response(p_client, 200, "OK", "text/event-stream; charset=utf-8", sse_body, extra, want_close);
 		} else {
-			_send_http_response(p_client, 200, "OK", "application/json; charset=utf-8", resp_json, extra, want_close);
+			_send_http_response(p_client, 200, "OK", "application/json; charset=utf-8", res.body, extra, want_close);
 		}
 		return;
 	}
 
-	// Streamable HTTP optional SSE notification stream: GET /mcp
+	// Streamable HTTP GET /mcp:
+	// - Modern 2026-07-28 clients get 405 Method Not Allowed (standalone GET SSE removed in 2026-07-28).
+	// - Legacy clients (2025-03-26..2025-11-25) continue to get the optional SSE notification stream.
 	if (p_req.path == "/mcp" && p_req.method == "GET") {
+		if (p_req.headers.has("mcp-protocol-version") && p_req.headers["mcp-protocol-version"].strip_edges() == MCPProtocol::MODERN_PROTOCOL_VERSION) {
+			HashMap<String, String> extra;
+			extra["Allow"] = "POST, OPTIONS";
+			_send_http_response(p_client, 405, "Method Not Allowed", "application/json; charset=utf-8", "{\"error\":\"GET /mcp SSE stream is not used in MCP 2026-07-28; use POST /mcp.\"}", extra, want_close);
+			return;
+		}
+
 		String session_id = p_req.headers.has("mcp-session-id") ? p_req.headers["mcp-session-id"] : _generate_session_id();
 		p_client->is_sse = true;
 		p_client->session_id = session_id;
@@ -418,8 +465,16 @@ void MCPHttpServer::_handle_request(Client *p_client, const HttpRequest &p_req) 
 		return;
 	}
 
-	// Streamable HTTP session termination: DELETE /mcp
+	// Streamable HTTP DELETE /mcp:
+	// - Modern 2026-07-28 clients get 405 Method Not Allowed (stateless).
+	// - Legacy clients terminate their session cleanly.
 	if (p_req.path == "/mcp" && p_req.method == "DELETE") {
+		if (p_req.headers.has("mcp-protocol-version") && p_req.headers["mcp-protocol-version"].strip_edges() == MCPProtocol::MODERN_PROTOCOL_VERSION) {
+			HashMap<String, String> extra;
+			extra["Allow"] = "POST, OPTIONS";
+			_send_http_response(p_client, 405, "Method Not Allowed", "application/json; charset=utf-8", "{\"error\":\"DELETE /mcp is not used in stateless MCP 2026-07-28.\"}", extra, want_close);
+			return;
+		}
 		if (p_req.headers.has("mcp-session-id")) {
 			Client *sse = _find_sse_client(p_req.headers["mcp-session-id"]);
 			if (sse && sse != p_client) {
@@ -538,7 +593,6 @@ void MCPHttpServer::poll(int p_limit_usec) {
 		}
 
 		if (st == StreamPeerSocket::STATUS_CONNECTED) {
-			// Read available bytes (if not an SSE-only stream).
 			if (!c->is_sse) {
 				int avail = c->peer->get_available_bytes();
 				while (avail > 0) {
@@ -563,7 +617,6 @@ void MCPHttpServer::poll(int p_limit_usec) {
 					avail = c->peer->get_available_bytes();
 				}
 
-				// Parse and handle complete HTTP requests.
 				if (!c->close_after_send) {
 					HttpRequest req;
 					int parse_res = _try_parse_request(c, req);
@@ -574,14 +627,12 @@ void MCPHttpServer::poll(int p_limit_usec) {
 					}
 				}
 			} else {
-				// Periodic SSE keep-alive comment.
 				if (now_msec - c->last_sse_ping_msec >= SSE_PING_INTERVAL_MSEC) {
 					_queue_string(c, ": ping\n\n");
 					c->last_sse_ping_msec = now_msec;
 				}
 			}
 
-			// Flush pending output.
 			if (!_flush_client(c)) {
 				c->peer->disconnect_from_host();
 				memdelete(c);
@@ -589,7 +640,6 @@ void MCPHttpServer::poll(int p_limit_usec) {
 				continue;
 			}
 
-			// Close if finished or timed out.
 			bool send_done = c->send_buf.is_empty();
 			if ((c->close_after_send && send_done) || (!c->is_sse && send_done && (now_msec - c->last_activity_msec > IDLE_TIMEOUT_MSEC))) {
 				c->peer->disconnect_from_host();

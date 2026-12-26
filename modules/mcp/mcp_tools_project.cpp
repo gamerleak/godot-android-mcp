@@ -57,6 +57,8 @@
 
 namespace MCPToolsProject {
 
+static constexpr uint64_t MCP_MAX_IMPORT_ASSET_BYTES = 11 * 1024 * 1024;
+
 static bool _is_safe_project_path(const String &p_path) {
 	if (p_path.contains("..")) {
 		return false;
@@ -313,6 +315,68 @@ static Dictionary _tool_write_file(const Dictionary &p_args, void *p_userdata) {
 	Dictionary out;
 	out["path"] = path;
 	out["bytes_written"] = content.utf8().length();
+	return MCPCodec::make_tool_ok(out);
+}
+
+static Dictionary _tool_import_asset(const Dictionary &p_args, void *p_userdata) {
+	String path = MCPCodec::normalize_res_path(String(p_args.get("path", "")));
+	if (!path.begins_with("res://") || path == "res://" || path.contains("..") || path.contains("\\") || path == "res://.godot" || path.begins_with("res://.godot/")) {
+		return MCPCodec::make_tool_error("Asset path must be a file inside res:// (not .godot), without '..' or backslashes.");
+	}
+	if (FileAccess::exists(path) && !bool(p_args.get("overwrite", false))) {
+		return MCPCodec::make_tool_error(vformat("File '%s' already exists. Set overwrite=true only if it should be replaced.", path));
+	}
+	String encoded_data = p_args.get("base64", "");
+	if (encoded_data.is_empty()) {
+		return MCPCodec::make_tool_error("Non-empty raw Base64 data is required (do not include a data URI prefix).");
+	}
+	CharString base64 = encoded_data.ascii();
+	size_t encoded_length = base64.length();
+	size_t max_encoded_length = ((MCP_MAX_IMPORT_ASSET_BYTES + 2) / 3) * 4;
+	if (encoded_length == 0 || encoded_length % 4 != 0) {
+		return MCPCodec::make_tool_error("Invalid Base64 data. Provide standard Base64 without whitespace or a data URI prefix.");
+	}
+	if (encoded_length > max_encoded_length) {
+		return MCPCodec::make_tool_error("Asset exceeds the 11 MiB decoded import limit.");
+	}
+	size_t decoded_capacity = (encoded_length / 4) * 3;
+	Vector<uint8_t> decoded;
+	decoded.resize((int)decoded_capacity);
+	size_t decoded_length = 0;
+	Error err = CryptoCore::b64_decode(decoded.ptrw(), decoded.size(), &decoded_length, (const uint8_t *)base64.get_data(), encoded_length);
+	if (err != OK || decoded_length == 0) {
+		return MCPCodec::make_tool_error("Could not decode Base64 asset data.");
+	}
+	if (decoded_length > MCP_MAX_IMPORT_ASSET_BYTES) {
+		return MCPCodec::make_tool_error("Asset exceeds the 11 MiB decoded import limit.");
+	}
+	EditorFileSystem *efs = EditorFileSystem::get_singleton();
+	if (!efs) {
+		return MCPCodec::make_tool_error("EditorFileSystem is not available; the asset cannot be imported right now.");
+	}
+	String dir = path.get_base_dir();
+	if (!dir.is_empty() && dir != "res://") {
+		err = DirAccess::make_dir_recursive_absolute(ProjectSettings::get_singleton()->globalize_path(dir));
+		if (err != OK) {
+			return MCPCodec::make_tool_error(vformat("Failed to create asset directory '%s' (err=%d).", dir, (int)err));
+		}
+	}
+	Ref<FileAccess> fa = FileAccess::open(path, FileAccess::WRITE, &err);
+	if (fa.is_null() || err != OK) {
+		return MCPCodec::make_tool_error(vformat("Failed to write asset '%s' (err=%d).", path, (int)err));
+	}
+	fa->store_buffer(decoded.ptr(), decoded_length);
+	fa->flush();
+	err = fa->get_error();
+	fa.unref();
+	if (err != OK) {
+		return MCPCodec::make_tool_error(vformat("Failed while saving asset '%s' (err=%d).", path, (int)err));
+	}
+	efs->scan_changes();
+	Dictionary out;
+	out["path"] = path;
+	out["bytes_written"] = (int64_t)decoded_length;
+	out["filesystem_scan_requested"] = true;
 	return MCPCodec::make_tool_ok(out);
 }
 
@@ -1152,6 +1216,18 @@ void register_tools(MCPProtocol *p_protocol) {
 		req.push_back("path");
 		req.push_back("content");
 		p_protocol->register_tool("write_file", "Create or overwrite any text file in the project, automatically creating parent folders and notifying the Editor FileSystem.", schema_object(props, req), _tool_write_file);
+	}
+
+	// 4a. import_asset
+	{
+		Dictionary props;
+		props["path"] = schema_prop("string", "Destination asset path inside res://, including its filename and extension.");
+		props["base64"] = schema_prop("string", "Raw standard Base64-encoded binary asset bytes (no data URI prefix or whitespace; maximum 11 MiB decoded).");
+		props["overwrite"] = schema_prop("boolean", "Allow replacing an existing file at this path (default false).");
+		Array req;
+		req.push_back("path");
+		req.push_back("base64");
+		p_protocol->register_tool("import_asset", "Write a generated or otherwise available binary asset (such as PNG, GLB, glTF, OBJ, WAV, or font data) directly into the Godot project, then request the Editor FileSystem to scan and import it. Import processing may finish asynchronously.", schema_object(props, req), _tool_import_asset);
 	}
 
 	// 5. edit_file

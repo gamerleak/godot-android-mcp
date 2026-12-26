@@ -47,7 +47,7 @@ Set `network/mcp_server/auth_token` in **Editor Settings** to require `Authoriza
 | `screenshot_max_width` | `1280` | Default max width for screenshots (`0` = native) |
 | `android_keep_alive` | `true` | Keep the MCP server alive and responsive in background on Android |
 
-## Included Tools (101)
+## Included Tools (102)
 
 ### Live Game Direct Input & Runtime Execution (5) — *New in v2*
 Powered by `MCPRuntimeAgent` (initialized automatically via `EngineDebugger` when running a game from the Editor, adding zero extra nodes to your scene tree):
@@ -85,8 +85,9 @@ Powered by `MCPRuntimeAgent` (initialized automatically via `EngineDebugger` whe
 - `create_scene`, `open_scene`, `save_scene`, `close_scene`, `switch_scene_tab`
 - `manage_animation` — Create/delete animations, add tracks, insert keyframes, play/stop on `AnimationPlayer`
 
-### Project, Files, Scripts, Resources & Settings (20)
-- `list_directory`, `search_files`, `read_file`, `write_file`, `edit_file`, `manage_file`, `scan_filesystem`
+### Project, Files, Scripts, Resources & Settings (21)
+- `list_directory`, `search_files`, `read_file`, `write_file`, `import_asset`, `edit_file`, `manage_file`, `scan_filesystem`
+- `import_asset` — Write Base64-encoded binary assets such as generated PNG images and GLB/glTF/OBJ models directly into `res://`; automatically request a FileSystem scan/import (11 MiB decoded limit, overwrite disabled unless explicitly enabled).
 - `create_script`, `attach_script`, `open_in_script_editor`, `validate_gdscript`
 - `create_resource`, `inspect_resource`, `modify_resource`
 - `get_project_settings`, `set_project_settings`, `manage_input_map`, `manage_autoloads`

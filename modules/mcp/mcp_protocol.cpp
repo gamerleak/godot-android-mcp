@@ -177,9 +177,10 @@ String MCPProtocol::_make_instructions() const {
 		   "You have full access to everything inside the editor (excluding external compilation/APK export): "
 		   "use capture_editor_screen, capture_viewport, and capture_game_screen to visually see both the editor and the running game; "
 		   "use batch_operations to combine multiple scene/node/project edits in one call, and audit_project/find_references to diagnose broken scripts or references; "
-		   "use scene/node/animation/SpriteFrames/AnimationTree/particles/tilemap/gridmap/audio/shader/theme/navigation tools to build and modify scenes; "
-		   "use send_game_input, send_game_input_sequence, cancel_game_inputs, get_game_input_status, and execute_game_script to play, test, hold/release keys/actions/touch/mouse/joypad, run timed or overlapping input sequences, override movement live, and run arbitrary GDScript inside the running game; "
-		   "and use debugger tools (breakpoints, pause/step, stack/vars, remote tree, remote object editor, performance monitors) plus query_class_db or execute_editor_script for advanced Godot 4.8 operations.";
+			   "use scene/node/animation/SpriteFrames/AnimationTree/particles/tilemap/gridmap/audio/shader/theme/navigation tools to build and modify scenes; "
+			   "use send_game_input, send_game_input_sequence, cancel_game_inputs, get_game_input_status, and execute_game_script to play, test, hold/release keys/actions/touch/mouse/joypad, run timed or overlapping input sequences, override movement live, and run arbitrary GDScript inside the running game; "
+			   "use import_asset to write raw Base64 image/model/audio files into res:// and request the Editor FileSystem to scan and import them; "
+			   "and use debugger tools (breakpoints, pause/step, stack/vars, remote tree, remote object editor, performance monitors) plus query_class_db or execute_editor_script for advanced Godot 4.8 operations.";
 }
 
 Dictionary MCPProtocol::_decorate_modern_result(Dictionary p_result, int64_t p_ttl_ms, const String &p_cache_scope) const {
